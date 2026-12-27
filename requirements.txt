@@ -3,6 +3,9 @@ langgraph~=1.0
 langchain-groq>=1.0,<2
 langchain-text-splitters
 chromadb>=1.0,<2
+tokenizers<1  # chromadb 1.5 uses an API that tokenizers 1.0 removed
 streamlit>=1.40
 python-dotenv
 pandas
+requests
+pypdf

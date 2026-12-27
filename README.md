@@ -1,6 +1,6 @@
 # 🎯 AI Job Application Command Centre
 
-**A multi-agent system that runs a student's entire job hunt from one chat box** — it tracks every application, parses job descriptions from any source, scores your resume against them, drafts recruiter outreach, and prepares interview notes. Six specialised agents, orchestrated with LangGraph, coordinate through **supervisor routing** and a **parallel fan-out + aggregator** flow.
+**A multi-agent system that runs a student's entire job hunt from one chat box** — it tracks every application, parses job descriptions from any source, scores your resume against them, drafts recruiter outreach, and prepares interview notes. Seven specialised agents, orchestrated with LangGraph, coordinate through **supervisor routing** and a **parallel fan-out + aggregator** flow.
 
 > Built solo for the Agentic AI LS'26 Week-4 capstone. Runs entirely on free tiers: Groq for LLMs, local ONNX MiniLM for embeddings.
 
@@ -22,12 +22,29 @@ Students and recent graduates apply to *dozens* of roles across portals, LinkedI
 
 | You say | What happens |
 |---|---|
+| "find me python internships in Pune" | **Job Scout** searches live job sources and ranks openings by resume match |
 | *paste JD* + "track this" | **JD Parser** extracts a structured `JobPosting` (skills, ATS keywords, deadline…), upserts SQLite, indexes it in Chroma |
 | "prepare the **full application kit**" | JD Parser first (if a JD was pasted), then **Resume Analyst ∥ Outreach ∥ Interview Prep run in parallel**, and the Aggregator composes one downloadable kit |
 | "how well does my resume fit …?" | **Resume Analyst**: deterministic ATS keyword coverage + RAG-grounded gap analysis + concrete bullet rewrites |
 | "draft a referral message for …" | **Outreach**: LinkedIn DM, referral ask, cold email, follow-up — personalised from your actual resume |
 | "what should I prepare for the … interview?" | **Interview Prep**: technical + behavioral questions, STAR prompts mapped to *your* projects |
 | "I cleared the OA!" / "what's due this week?" | **Tracker** agent updates/queries the database through tools |
+
+### Finding and applying to jobs
+
+The **🔎 Find Jobs** tab (or the chat) searches official public job APIs in parallel:
+
+| Source | Key needed | Coverage |
+|---|---|---|
+| Company boards (Greenhouse, Lever, Ashby) | none | the companies in `data/company_boards.json`; add your own |
+| [Remotive](https://remotive.com) | none | remote jobs, cached for 6 h to respect their fetch limit |
+| [Adzuna](https://developer.adzuna.com) | free | aggregates many portals, India included; gives description snippets only |
+
+Then: **Save to board → Prepare kit → Open application page → copy in your details → submit → "I submitted it"**.
+
+**LinkedIn, Naukri, Indeed and Internshala are links, not integrations.** LinkedIn has no job-search or Easy Apply API for individuals, and its [User Agreement](https://www.linkedin.com/legal/user-agreement) (8.2) bans bots and scraping, with [account restriction](https://www.linkedin.com/help/linkedin/answer/a1341387) as the penalty. The app opens your search on those sites; you add a job you like with **Add a job from LinkedIn...**. Likewise it never submits an application for you: the Greenhouse and Lever submit APIs need the *employer's* key.
+
+To add a company, find its board name in its careers link (`jobs.lever.co/NAME`, `boards.greenhouse.io/NAME`, `jobs.ashbyhq.com/NAME`) and add a line to `data/company_boards.json`.
 
 ## 3. Architecture
 
@@ -63,7 +80,8 @@ graph TD;
 	interview_prep(interview_prep)
 	aggregator(aggregator)
 	tracker_agent(tracker_agent)
-	tracker_tools(tracker_tools)
+	tracker_tools(tracker_tools<hr/><small><em>__tools = add_application, update_application, get_application, list_applications, get_stats</em></small>)
+	job_scout(job_scout)
 	assistant(assistant)
 	__end__([<p>__end__</p>]):::last
 	__start__ --> supervisor;
@@ -80,6 +98,7 @@ graph TD;
 	supervisor -.-> assistant;
 	supervisor -.-> interview_prep;
 	supervisor -.-> jd_parser;
+	supervisor -.-> job_scout;
 	supervisor -.-> outreach;
 	supervisor -.-> resume_analyst;
 	supervisor -.-> tracker_agent;
@@ -88,6 +107,7 @@ graph TD;
 	tracker_tools --> tracker_agent;
 	aggregator --> __end__;
 	assistant --> __end__;
+	job_scout --> __end__;
 	classDef default fill:#f2f0ff,line-height:1.2
 	classDef first fill-opacity:0
 	classDef last fill:#bfb6fc
@@ -104,6 +124,7 @@ graph TD;
 | **Interview Prep** | technical/behavioral questions, STAR prompts mapped to real resume bullets | 70B, temp 0.3 | markdown |
 | **Tracker** | conversational CRUD via 5 tools (`add/update/get/list/stats`) in a ReAct loop | 70B, temp 0 | tool calls → table summaries |
 | **Aggregator** | compose kit file, record artifacts, emit the final message | *no LLM* | file + DB rows |
+| **Job Scout** | request → search parameters → fetch, filter, rank against the resume (ranking is plain Python) | 8B | `JobSearchRequest` + ranked table |
 | **Assistant** | help, chit-chat, and graceful disambiguation when no job matches | 8B | text |
 
 The Streamlit board and the agents are **two clients of the same SQLite database** — you can edit a status by hand on the board or by telling the tracker agent; both write the same rows and the KPIs update either way.
@@ -149,7 +170,7 @@ python -m src.setup_demo
 streamlit run app.py
 ```
 
-**Use your own resume:** replace the contents of `data/sample_resume.md` (keep `##` section headers), then click *Rebuild resume index* in the sidebar.
+**Use your own resume:** *Upload my resume* in the sidebar (PDF, Markdown or text). Markdown with `##` section headers retrieves best. The resume and *My Details* stay in `storage/`, which is gitignored; resume excerpts are sent to Groq when an agent needs them, *My Details* never is.
 
 Model overrides (e.g. if a model is deprecated): set `GROQ_MODEL_MAIN` / `GROQ_MODEL_FAST` in `.env`.
 
@@ -171,6 +192,8 @@ python -m src.smoke --route                                   # routing decision
 python -m src.smoke --kit data/sample_jds/arcadia_ml_newgrad.txt
 python -m src.smoke --chat "what's due this week?"
 python -m src.smoke --rag "python sql projects"
+python -m src.smoke --search "python" --location India        # live job search, no Groq key needed
+python -m pytest tests                                         # offline tests (pip install pytest)
 ```
 
 ![A finished application kit rendered in the chat](docs/screenshots/chat_kit.png)
@@ -189,11 +212,15 @@ src/
     interview_prep.py      question bank + STAR prompts mapped to resume bullets
     tracker.py             tool-loop agent (with fake-tool-call repair layer)
     aggregator.py          LLM-free kit composer
+    job_scout.py           live job search -> ranked openings
     assistant.py           help/disambiguation fallback
   tools.py                 5 tracker tools (thin wrappers over db.py)
   db.py                    SQLite schema + CRUD (shared by tools, aggregator, UI)
   rag.py                   Chroma collections: resume chunks + condensed JDs
   ats.py                   deterministic keyword-coverage scorer
+  job_sources.py           job API clients, filtering, portal links
+  job_match.py             ranks openings against the resume (skills.py = skill list)
+  profile.py               resume upload + application-form details (local only)
   config.py                LLM factories, rate limiters, structured-output fallback chain
   schemas.py               RouteDecision / JobPosting / ResumeFitReport contracts
   setup_demo.py            one-command bootstrap; smoke.py — CLI verification harness

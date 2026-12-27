@@ -21,6 +21,7 @@ Classify the LATEST user message into exactly one route:
 - resume_analyst: resume fit, gaps, ATS keywords, or resume improvements for a job.
 - outreach: recruiter DM, referral request, cold email, follow-up, or thank-you message.
 - interview_prep: interview questions or preparation notes for a job.
+- job_search: user wants to FIND or discover new openings/internships to apply to (not jobs already tracked).
 - tracker: add/update/list applications, change status, deadlines, notes, or show stats — INCLUDING progress reported in the user's own words (they applied somewhere, cleared an online assessment, got an interview, an offer, or a rejection).
 - assistant: greetings, help, capability questions, anything else.
 
@@ -40,7 +41,16 @@ Examples:
 "I cleared the quantedge OA, they moved me to interviews" -> tracker, job_hint="quantedge"
 "got rejected from cloudsprint today :(" -> tracker, job_hint="cloudsprint"
 "what's due this week?" -> tracker
+"find me python internships in bangalore" -> job_search
+"any remote data analyst openings?" -> job_search
+"show the jobs I saved" -> tracker
 "hi, what can you do?" -> assistant"""
+
+
+# "#12" names a tracked row exactly; the board's kit button sends the full sentence.
+_JOB_ID = re.compile(r"#\d+")
+_KIT_COMMAND = re.compile(r"prepare the full application kit for (#\d+)", re.IGNORECASE)
+_NEEDS_JD = {"full_kit", "resume_analyst", "outreach", "interview_prep"}
 
 
 def decide_route(text: str, prev_reply: str = "") -> RouteDecision:
@@ -70,7 +80,14 @@ def supervisor_node(state: dict) -> dict:
         (m.content for m in reversed(state["messages"][:-1]) if m.type == "ai" and isinstance(m.content, str)),
         "",
     )
-    decision = decide_route(latest, prev_ai)
+    command = _KIT_COMMAND.fullmatch(latest.strip())
+    if command:  # unambiguous, so no LLM call and no chance of a routing miss
+        decision = RouteDecision(route="full_kit", job_hint=command.group(1))
+    else:
+        decision = decide_route(latest, prev_ai)
+        job_id = _JOB_ID.search(latest)
+        if job_id and not decision.has_jd_text:
+            decision.job_hint = job_id.group(0)
 
     # Deterministic guard: "track this AND prep the kit" must never lose its
     # kit half to a routing miss — the flagship flow deserves a belt on top
@@ -84,16 +101,25 @@ def supervisor_node(state: dict) -> dict:
     if decision.job_hint and not decision.has_jd_text:
         job, app_id = _resolve_job(decision.job_hint)
 
+    # Jobs saved from search hold raw JD text but no parse yet: send them through
+    # the parser once, the first time a specialist needs the details.
+    jd_text = latest if decision.has_jd_text else ""
+    if app_id and decision.route in _NEEDS_JD:
+        row = db.get_application(app_id)
+        if row and row.get("jd_raw") and not row.get("jd_json"):
+            jd_text = f"{row['role']} at {row['company']}\nLocation: {row.get('location') or 'not stated'}\n\n{row['jd_raw']}"
+
     # Ephemeral keys are reset EVERY turn: the checkpointer persists state
     # across turns, and a previous kit's outputs must never leak into this one.
     return {
         "route": decision.route,
         "mode": "kit" if decision.route == "full_kit" else "single",
-        "jd_text": latest if decision.has_jd_text else "",
+        "jd_text": jd_text,
         "job": job,
         "application_id": app_id,
         "resume_report": "",
         "outreach_drafts": "",
         "interview_notes": "",
         "kit_path": "",
+        "job_results": None,
     }

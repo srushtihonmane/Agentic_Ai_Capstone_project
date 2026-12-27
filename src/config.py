@@ -23,6 +23,7 @@ OUTPUTS_DIR = ROOT / "outputs"
 DB_PATH = STORAGE_DIR / "app.db"
 CHROMA_DIR = STORAGE_DIR / "chroma"
 RESUME_PATH = DATA_DIR / "sample_resume.md"
+USER_RESUME_PATH = STORAGE_DIR / "resume.md"  # uploaded in the UI; gitignored
 
 load_dotenv(ROOT / ".env")
 
@@ -33,6 +34,11 @@ MODEL_FAST = os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant")
 # 70B: ~2s between requests, small burst allowance for the parallel fan-out.
 _main_limiter = InMemoryRateLimiter(requests_per_second=0.5, check_every_n_seconds=0.1, max_bucket_size=3)
 _fast_limiter = InMemoryRateLimiter(requests_per_second=1.0, check_every_n_seconds=0.1, max_bucket_size=2)
+
+
+def resume_path() -> Path:
+    """The uploaded resume when there is one, else the bundled sample."""
+    return USER_RESUME_PATH if USER_RESUME_PATH.exists() else RESUME_PATH
 
 
 def groq_key_present() -> bool:

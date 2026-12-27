@@ -11,7 +11,7 @@ import re
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from src.config import CHROMA_DIR, RESUME_PATH
+from src.config import CHROMA_DIR, resume_path
 
 _client = None
 
@@ -36,7 +36,7 @@ def jobs_collection():
 
 def resume_full_text() -> str:
     """Raw resume text — used by the deterministic ATS scorer (never retrieval-dependent)."""
-    return RESUME_PATH.read_text(encoding="utf-8")
+    return resume_path().read_text(encoding="utf-8")
 
 
 def _split_resume(text: str) -> list[dict]:

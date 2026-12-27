@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS applications (
   jd_raw TEXT,
   jd_json TEXT,
   notes TEXT,
+  apply_url TEXT,
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT
 );
@@ -51,6 +52,13 @@ def _conn() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    # Databases created before apply_url existed get the column added in place.
+    if "apply_url" not in {r["name"] for r in conn.execute("PRAGMA table_info(applications)")}:
+        try:
+            conn.execute("ALTER TABLE applications ADD COLUMN apply_url TEXT")
+        except sqlite3.OperationalError as exc:  # another thread added it first
+            if "duplicate column" not in str(exc):
+                raise
     return conn
 
 
@@ -114,6 +122,47 @@ def upsert_from_posting(posting: dict, jd_raw: str) -> tuple[int, bool]:
         )
         conn.execute("INSERT INTO status_history (application_id, status) VALUES (?,'saved')", (cur.lastrowid,))
         return cur.lastrowid, True
+
+
+def save_job(job: dict) -> tuple[int, bool]:
+    """Track a job found by search or added by link. Returns (application_id, created).
+
+    Same link, or same company + role + location, means the same job. Its status
+    and notes are kept; a fuller description replaces a shorter one and drops the
+    old parse, so the next kit re-reads it.
+    """
+    url, text = job.get("apply_url") or job.get("url") or None, job.get("description") or ""
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT id, jd_raw FROM applications WHERE (apply_url IS NOT NULL AND apply_url=?)"
+            " OR (lower(company)=lower(?) AND lower(role)=lower(?) AND lower(COALESCE(location,''))=lower(?))",
+            (url, job["company"], job["title"], job.get("location") or ""),
+        ).fetchone()
+        if row:
+            conn.execute("UPDATE applications SET apply_url=COALESCE(?,apply_url), updated_at=datetime('now') WHERE id=?",
+                         (url, row["id"]))
+            if len(text) > len(row["jd_raw"] or ""):
+                conn.execute("UPDATE applications SET jd_raw=?, jd_json=NULL WHERE id=?", (text, row["id"]))
+            return row["id"], False
+        cur = conn.execute(
+            "INSERT INTO applications (company, role, location, source, status, salary, jd_raw, apply_url)"
+            " VALUES (?,?,?,?,'saved',?,?,?)",
+            (job["company"], job["title"], job.get("location") or None, (job.get("source") or "other").lower(),
+             job.get("salary"), text or None, url),
+        )
+        conn.execute("INSERT INTO status_history (application_id, status) VALUES (?,'saved')", (cur.lastrowid,))
+        return cur.lastrowid, True
+
+
+def attach_posting(app_id: int, posting: dict) -> None:
+    """Store the parsed JD on an existing row, only filling fields that are still empty."""
+    with _conn() as conn:
+        conn.execute(
+            "UPDATE applications SET jd_json=?, location=COALESCE(location,?), deadline=COALESCE(deadline,?),"
+            " salary=COALESCE(salary,?), updated_at=datetime('now') WHERE id=?",
+            (json.dumps(posting, ensure_ascii=False), posting.get("location"), posting.get("deadline"),
+             posting.get("salary"), app_id),
+        )
 
 
 def resolve_applications(query: str) -> list[dict]:
