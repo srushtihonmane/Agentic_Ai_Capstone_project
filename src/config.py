@@ -27,11 +27,11 @@ USER_RESUME_PATH = STORAGE_DIR / "resume.md"  # uploaded in the UI; gitignored
 
 load_dotenv(ROOT / ".env")
 
-MODEL_MAIN = os.getenv("GROQ_MODEL_MAIN", "llama-3.3-70b-versatile")
-MODEL_FAST = os.getenv("GROQ_MODEL_FAST", "llama-3.1-8b-instant")
+MODEL_MAIN = os.getenv("GROQ_MODEL_MAIN", "openai/gpt-oss-120b")
+MODEL_FAST = os.getenv("GROQ_MODEL_FAST", "openai/gpt-oss-20b")
 
 # Separate limiters per model family (Groq limits are per-model).
-# 70B: ~2s between requests, small burst allowance for the parallel fan-out.
+# Main model: ~2s between requests, small burst allowance for the parallel fan-out.
 _main_limiter = InMemoryRateLimiter(requests_per_second=0.5, check_every_n_seconds=0.1, max_bucket_size=3)
 _fast_limiter = InMemoryRateLimiter(requests_per_second=1.0, check_every_n_seconds=0.1, max_bucket_size=2)
 

@@ -67,7 +67,7 @@ class BulletRewrite(BaseModel):
     """One concrete resume edit suggestion."""
 
     original: str = Field(description="The existing resume bullet, or 'NEW' if this is a suggested addition.")
-    improved: str = Field(description="The rewritten bullet: quantified, keyword-loaded, one line.")
+    improved: str = Field(description="The rewritten bullet, one line, using only facts from the original and the resume excerpts.")
     why: str = Field(description="One line on why this rewrite helps for this specific JD.")
 
 

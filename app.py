@@ -93,7 +93,8 @@ def prepare_kit(app_id: int) -> None:
     prompt = f"Prepare the full application kit for #{app_id}"
     answer = safe_run(prompt)
     st.session_state.chat += [{"role": "user", "content": prompt}, {"role": "assistant", "content": answer}]
-    st.toast("Kit failed — see the chat" if answer.startswith("⚠️") else "Kit ready — see Kits & Artifacts")
+    # Kept in session state, not a toast: a toast can vanish in the rerun that follows.
+    st.session_state.kit_notice = {"app_id": app_id, "error": answer if answer.startswith("⚠️") else None}
 
 
 def plain(text: str) -> str:
@@ -313,6 +314,12 @@ with tab_board:
 
 
             st.markdown("#### Apply")
+            notice = st.session_state.get("kit_notice")
+            if notice and notice["app_id"] == row["id"]:
+                if notice["error"]:
+                    st.error(notice["error"])
+                else:
+                    st.success("Kit ready. Open it in the **📦 Kits & Artifacts** tab.")
             details = profile.load_profile()
             has_kit = any(a["kind"] == "kit" for a in arts)
             s1, s2, s3 = st.columns(3)

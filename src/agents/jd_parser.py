@@ -18,7 +18,7 @@ Rules:
 - Extract only what is stated. Use null for unknown fields — never invent salary, deadline, or location.
 - deadline: return as YYYY-MM-DD when derivable. Today is {today}; resolve relative phrases ("this Friday", "end of July") against it.
 - source: infer from the format — careers page -> "portal", LinkedIn post -> "linkedin", email -> "email"; if the user was referred, "referral".
-- ats_keywords: 10-20 exact keywords/phrases an applicant tracking system would scan resumes for (skills, tools, frameworks, credentials).
+- ats_keywords: 10-20 exact keywords/phrases an applicant tracking system would scan resumes for (skills, tools, frameworks, credentials). Not the company name, job title, location, or grade cut-offs.
 - summary: 2-3 plain sentences on the role."""
 
 

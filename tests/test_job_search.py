@@ -180,3 +180,36 @@ def test_chat_search_runs_through_the_real_graph(monkeypatch):
     state = build_graph().invoke({"messages": [("user", "find python internships")]}, config={"configurable": {"thread_id": "t"}})
     assert state["job_results"]["location"] == "India" and state["job_results"]["total"] == 1
     assert "linkedin.com/jobs/search" in state["messages"][-1].content
+
+
+def test_invented_claims_are_flagged():
+    from src.agents.resume_analyst import render_report
+    from src.grounding import unsupported_figures, unsupported_skills
+    from src.schemas import BulletRewrite, ResumeFitReport
+
+    resume = "Wrote tests with 85% coverage. Served 1,200+ students. Cut p95 latency by 40%. 7M-row logs. Python."
+    assert unsupported_figures("Python tests, 85% coverage, 1200 students, 40 % faster p95, 7M rows", resume) == []
+    assert unsupported_figures("90% coverage, 10k+ records", resume) == ["90%", "10k"]
+    assert unsupported_skills("Python and Java", resume) == ["java"]
+
+    report = ResumeFitReport(fit_score=50, bullet_rewrites=[
+        BulletRewrite(original="Wrote tests", improved="Wrote tests with 90% coverage", why="x"),
+        BulletRewrite(original="Built a bot", improved="Built a bot for 1,200 students", why="x"),
+        BulletRewrite(original="NEW", improved="Build a Java service", why="x")])
+    md = render_report({"role": "r", "company": "c"}, report, {"coverage_pct": 0, "present": [], "missing": []}, resume)
+    assert md.count("Not backed by your resume: 90%") == 1 and "elsewhere on your resume: 1,200" in md and "Project idea (not done yet)" in md
+
+
+def test_parallel_specialists_share_one_chroma_client(store, monkeypatch):
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src import rag
+
+    made = []
+    monkeypatch.setattr(rag, "_client", None)
+    monkeypatch.setattr(rag, "CHROMA_DIR", store / "chroma")
+    monkeypatch.setattr(rag.chromadb, "PersistentClient", lambda path: time.sleep(0.05) or made.append(path) or object())
+    with ThreadPoolExecutor(3) as pool:
+        clients = list(pool.map(lambda _: rag.client(), range(3)))
+    assert len(made) == 1 and len(set(map(id, clients))) == 1

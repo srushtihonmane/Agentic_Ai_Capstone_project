@@ -52,7 +52,7 @@ To add a company, find its board name in its careers link (`jobs.lever.co/NAME`,
 
 Of the four taught patterns — Supervisor, Pipeline, Parallel + Aggregator, Hierarchical — this system deliberately combines **two, plus a tool loop**:
 
-1. **Supervisor** — every turn starts at a lightweight router agent (8B model, structured output) that classifies the message and dispatches exactly one specialist. Specialists never call each other; control always returns through graph edges. Job references like "the arcadia role" are resolved to database rows *deterministically in Python* — no tokens spent on lookups.
+1. **Supervisor** — every turn starts at a lightweight router agent (20B model, structured output) that classifies the message and dispatches exactly one specialist. Specialists never call each other; control always returns through graph edges. Job references like "the arcadia role" are resolved to database rows *deterministically in Python* — no tokens spent on lookups.
 2. **Parallel + Aggregator** — the flagship "application kit" flow. The router's conditional edge returns a **list** of three node names, so LangGraph runs Resume Analyst, Outreach, and Interview Prep **concurrently in one superstep**, then joins them in an **LLM-free aggregator** that composes the kit, writes it to disk, and records artifacts.
    *Why not the Send API?* `Send` exists for *dynamic* fan-out — N tasks decided at runtime with private per-task state. Our branch set is static (always these three specialists), and a conditional edge returning a list is the documented mechanism for exactly that. Knowing which tool **not** to use is part of orchestration design.
 3. **Tool-calling (ReAct) loop** — the Tracker agent binds five CRUD tools and loops `agent → tools → agent` until it has done everything the user asked ("mark arcadia applied **and** show my stats" chains two calls).
@@ -117,15 +117,15 @@ graph TD;
 
 | Agent | Responsibility | Model | Output contract |
 |---|---|---|---|
-| **Supervisor** | classify message → route; resolve job hints against SQLite; reset per-turn state | `llama-3.1-8b-instant` | `RouteDecision` (Pydantic) |
-| **JD Parser** | messy posting text (portal / LinkedIn / email) → structured posting; upsert DB; index Chroma | `llama-3.3-70b-versatile`, temp 0 | `JobPosting` (Pydantic) |
-| **Resume Analyst** | deterministic ATS keyword coverage + RAG-grounded gaps and bullet rewrites | 70B, temp 0 | `ResumeFitReport` (Pydantic) |
-| **Outreach** | LinkedIn DM, referral request, cold email, follow-up — grounded in resume excerpts | 70B, temp 0.4 | markdown |
-| **Interview Prep** | technical/behavioral questions, STAR prompts mapped to real resume bullets | 70B, temp 0.3 | markdown |
-| **Tracker** | conversational CRUD via 5 tools (`add/update/get/list/stats`) in a ReAct loop | 70B, temp 0 | tool calls → table summaries |
+| **Supervisor** | classify message → route; resolve job hints against SQLite; reset per-turn state | `gpt-oss-20b` | `RouteDecision` (Pydantic) |
+| **JD Parser** | messy posting text (portal / LinkedIn / email) → structured posting; upsert DB; index Chroma | `gpt-oss-120b`, temp 0 | `JobPosting` (Pydantic) |
+| **Resume Analyst** | deterministic ATS keyword coverage + RAG-grounded gaps and bullet rewrites | 120B, temp 0 | `ResumeFitReport` (Pydantic) |
+| **Outreach** | LinkedIn DM, referral request, cold email, follow-up — grounded in resume excerpts | 120B, temp 0.2 | markdown |
+| **Interview Prep** | technical/behavioral questions, STAR prompts mapped to real resume bullets | 120B, temp 0.3 | markdown |
+| **Tracker** | conversational CRUD via 5 tools (`add/update/get/list/stats`) in a ReAct loop | 120B, temp 0 | tool calls → table summaries |
 | **Aggregator** | compose kit file, record artifacts, emit the final message | *no LLM* | file + DB rows |
-| **Job Scout** | request → search parameters → fetch, filter, rank against the resume (ranking is plain Python) | 8B | `JobSearchRequest` + ranked table |
-| **Assistant** | help, chit-chat, and graceful disambiguation when no job matches | 8B | text |
+| **Job Scout** | request → search parameters → fetch, filter, rank against the resume (ranking is plain Python) | 20B | `JobSearchRequest` + ranked table |
+| **Assistant** | help, chit-chat, and graceful disambiguation when no job matches | 20B | text |
 
 The Streamlit board and the agents are **two clients of the same SQLite database** — you can edit a status by hand on the board or by telling the tracker agent; both write the same rows and the KPIs update either way.
 
@@ -139,12 +139,13 @@ The Streamlit board and the agents are **two clients of the same SQLite database
 
 ## 5. Engineering decisions & trade-offs
 
-- **Free-tier rate-limit budgeting.** Groq limits are *per model*, so routing lives on the 8B model and specialist work on the 70B — the router never queues behind a kit. Each model family gets a client-side `InMemoryRateLimiter` plus `max_retries=3`; a full kit costs only ~5 LLM calls because…
+- **Free-tier rate-limit budgeting.** Groq limits are *per model*, so routing lives on the 20B model and specialist work on the 120B — the router never queues behind a kit. Each model family gets a client-side `InMemoryRateLimiter` plus `max_retries=3`; a full kit costs only ~5 LLM calls because…
 - **Specialists are single-shot nodes, not mini-agents.** Retrieval and DB reads happen as plain Python *inside* each node. One LLM call per specialist keeps kits fast, cheap, and — critically — guarantees all three parallel branches complete in the same superstep, making the aggregator join trivially correct.
 - **The aggregator is deliberately LLM-free.** The specialists already produced final markdown; composing them is deterministic string work. Zero tokens, zero latency, one less failure mode.
 - **Deterministic core inside an LLM system.** ATS keyword coverage is computed in Python with word-boundary matching (so `sql` doesn't match `mysql`) and handed to the Resume Analyst as ground truth it must stay consistent with — the fit score is reproducible, not vibes.
 - **Structured-output fallback chain.** Every schema call goes through `structured_call()`: native tool-calling → JSON-mode retry with the schema in-prompt → regex-extract + Pydantic validation.
-- **Tool-call repair layer.** Groq-hosted llama occasionally emits a tool call as *literal text* (`<function(update_application){...}`). The tracker node detects this, deterministically parses it into a real tool call when possible, and only then falls back to a corrective retry — observed and fixed during development, not hypothetical.
+- **Unsupported-claim check.** Kit text goes to real employers, so figures and skills in rewritten bullets and outreach drafts are compared with the resume in plain Python (`src/grounding.py`) and flagged with ⚠️ when they appear nowhere in it. It can't catch every invention: read drafts before sending.
+- **Tool-call repair layer.** Groq-hosted models (seen with llama) occasionally emit a tool call as *literal text* (`<function(update_application){...}`). The tracker node detects this, deterministically parses it into a real tool call when possible, and only then falls back to a corrective retry — observed and fixed during development, not hypothetical.
 - **Streamlit × LangGraph memory.** The compiled graph (and its `InMemorySaver` checkpointer) is cached with `@st.cache_resource` so conversation memory survives Streamlit's script reruns; each browser session gets its own `thread_id`. The supervisor resets all per-turn state keys every turn so a previous kit never leaks into the next request.
 - **History trimming, Groq-safe.** Only the last ~8–10 messages are sent, and the trimmer never slices between a tool-calling message and its tool results (Groq rejects orphaned tool messages).
 
@@ -205,7 +206,7 @@ app.py                     Streamlit command centre (chat + board + kits)
 src/
   graph.py                 AppState + all nodes/edges — both orchestration patterns live here
   agents/
-    supervisor.py          routing (8B, structured) + deterministic job resolution
+    supervisor.py          routing (20B, structured) + deterministic job resolution
     jd_parser.py           messy JD -> JobPosting -> SQLite + Chroma
     resume_analyst.py      ATS coverage + RAG gap analysis -> ResumeFitReport
     outreach.py            recruiter messages grounded in resume excerpts
@@ -220,6 +221,7 @@ src/
   ats.py                   deterministic keyword-coverage scorer
   job_sources.py           job API clients, filtering, portal links
   job_match.py             ranks openings against the resume (skills.py = skill list)
+  grounding.py             flags figures/skills the resume doesn't support
   profile.py               resume upload + application-form details (local only)
   config.py                LLM factories, rate limiters, structured-output fallback chain
   schemas.py               RouteDecision / JobPosting / ResumeFitReport contracts
