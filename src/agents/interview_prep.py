@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from src import rag
 from src.config import llm_main
 
-SYSTEM = """You prepare a student for a specific job interview. Ground everything in the provided job details and resume excerpts — never invent experience.
+SYSTEM = """You prepare a student for a specific job interview. Ground everything in the provided job details and resume excerpts — never invent experience. In the STAR stories, mention only tools, numbers, team sizes and actions stated in the excerpts for that same project; where a detail is missing, tell them to recall it.
 Produce these markdown sections:
 ### Likely technical questions
 (6 questions derived from the must-have skills, each with a 1-line "what they're checking" pointer)
@@ -26,7 +26,7 @@ Produce these markdown sections:
 def interview_prep_node(state: dict) -> dict:
     job = state["job"] or {}
     skills = ", ".join((job.get("must_have_skills") or []) + (job.get("nice_to_have_skills") or [])[:3])
-    chunks = rag.search_resume((skills or job.get("role", "")) + " projects experience achievements", k=4)
+    chunks = rag.search_resume((skills or job.get("role", "")) + " projects experience achievements", k=8)
 
     details = [f"JOB: {job.get('role')} at {job.get('company')}"]
     if job.get("summary"):

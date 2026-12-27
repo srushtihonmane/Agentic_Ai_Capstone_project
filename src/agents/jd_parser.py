@@ -18,7 +18,7 @@ Rules:
 - Extract only what is stated. Use null for unknown fields — never invent salary, deadline, or location.
 - deadline: return as YYYY-MM-DD when derivable. Today is {today}; resolve relative phrases ("this Friday", "end of July") against it.
 - source: infer from the format — careers page -> "portal", LinkedIn post -> "linkedin", email -> "email"; if the user was referred, "referral".
-- ats_keywords: 10-20 exact keywords/phrases an applicant tracking system would scan resumes for (skills, tools, frameworks, credentials).
+- ats_keywords: 10-20 exact keywords/phrases an applicant tracking system would scan resumes for (skills, tools, frameworks, credentials). Not the company name, job title, location, or grade cut-offs.
 - summary: 2-3 plain sentences on the role."""
 
 
@@ -35,7 +35,13 @@ def parse_jd(jd_text: str) -> JobPosting:
 
 def jd_parser_node(state: dict) -> dict:
     posting = parse_jd(state["jd_text"])
-    app_id, created = db.upsert_from_posting(posting.model_dump(), state["jd_text"])
+    app_id = state.get("application_id")
+    row = db.get_application(app_id) if app_id else None
+    if row:  # a tracked job being parsed for the first time: keep its identity, don't add a second row
+        posting.company, posting.role, created = row["company"], row["role"], False
+        db.attach_posting(app_id, posting.model_dump())
+    else:
+        app_id, created = db.upsert_from_posting(posting.model_dump(), state["jd_text"])
 
     # Condensed doc into the jobs collection -> semantic search across tracked roles.
     skills = ", ".join(posting.must_have_skills + posting.nice_to_have_skills)

@@ -7,21 +7,24 @@ retrieval is deliberately not exposed as an LLM tool (keeps the kit flow at
 one LLM call per agent).
 """
 import re
+import threading
 
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from src.config import CHROMA_DIR, RESUME_PATH
+from src.config import CHROMA_DIR, resume_path
 
 _client = None
+_client_lock = threading.Lock()  # the parallel kit specialists may all ask first
 
 
 def client() -> chromadb.ClientAPI:
     global _client
-    if _client is None:
-        CHROMA_DIR.mkdir(parents=True, exist_ok=True)
-        _client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-    return _client
+    with _client_lock:
+        if _client is None:
+            CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+            _client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+        return _client
 
 
 def resume_collection():
@@ -36,7 +39,7 @@ def jobs_collection():
 
 def resume_full_text() -> str:
     """Raw resume text — used by the deterministic ATS scorer (never retrieval-dependent)."""
-    return RESUME_PATH.read_text(encoding="utf-8")
+    return resume_path().read_text(encoding="utf-8")
 
 
 def _split_resume(text: str) -> list[dict]:

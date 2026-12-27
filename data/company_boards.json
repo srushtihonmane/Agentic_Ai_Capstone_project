@@ -1,0 +1,23 @@
+[
+  {"company": "Paytm", "ats": "lever", "token": "paytm"},
+  {"company": "Meesho", "ats": "lever", "token": "meesho"},
+  {"company": "CRED", "ats": "lever", "token": "cred"},
+  {"company": "Zeta", "ats": "lever", "token": "zeta"},
+  {"company": "FamPay", "ats": "lever", "token": "fampay"},
+  {"company": "MindTickle", "ats": "lever", "token": "mindtickle"},
+  {"company": "Hevo Data", "ats": "lever", "token": "hevodata"},
+  {"company": "JumpCloud", "ats": "lever", "token": "jumpcloud"},
+  {"company": "Razorpay", "ats": "greenhouse", "token": "razorpaysoftwareprivatelimited"},
+  {"company": "Groww", "ats": "greenhouse", "token": "groww"},
+  {"company": "InMobi", "ats": "greenhouse", "token": "inmobi"},
+  {"company": "HackerRank", "ats": "greenhouse", "token": "hackerrank"},
+  {"company": "Druva", "ats": "greenhouse", "token": "druva"},
+  {"company": "Rubrik", "ats": "greenhouse", "token": "rubrik"},
+  {"company": "MongoDB", "ats": "greenhouse", "token": "mongodb"},
+  {"company": "Okta", "ats": "greenhouse", "token": "okta"},
+  {"company": "Zscaler", "ats": "greenhouse", "token": "zscaler"},
+  {"company": "Stripe", "ats": "greenhouse", "token": "stripe"},
+  {"company": "Databricks", "ats": "greenhouse", "token": "databricks"},
+  {"company": "Sarvam AI", "ats": "ashby", "token": "sarvam"},
+  {"company": "Atlan", "ats": "ashby", "token": "atlan"}
+]

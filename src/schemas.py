@@ -13,6 +13,7 @@ Route = Literal[
     "resume_analyst",  # resume-vs-JD gap analysis only
     "outreach",        # recruiter messages only
     "interview_prep",  # interview notes only
+    "job_search",      # find live openings on connected job sources
     "tracker",         # CRUD / stats over the applications DB
     "assistant",       # help, chit-chat, disambiguation
 ]
@@ -30,6 +31,14 @@ class RouteDecision(BaseModel):
         default=False,
         description="True if the message contains a pasted job description (multi-line posting text), not just a mention of a job.",
     )
+
+
+class JobSearchRequest(BaseModel):
+    """Search parameters the Job Scout extracts from a request like 'find python internships in Pune'."""
+
+    query: str = Field(description="1-4 words: the role, at most one skill, plus 'intern' for internships.")
+    location: Optional[str] = Field(default=None, description="City or country, 'Remote' for remote-only, null if not stated.")
+    include_remote: bool = Field(default=True, description="False only if the user rules out remote work.")
 
 
 class JobPosting(BaseModel):
@@ -58,7 +67,7 @@ class BulletRewrite(BaseModel):
     """One concrete resume edit suggestion."""
 
     original: str = Field(description="The existing resume bullet, or 'NEW' if this is a suggested addition.")
-    improved: str = Field(description="The rewritten bullet: quantified, keyword-loaded, one line.")
+    improved: str = Field(description="The rewritten bullet, one line, using only facts from the original and the resume excerpts.")
     why: str = Field(description="One line on why this rewrite helps for this specific JD.")
 
 

@@ -4,6 +4,7 @@
   python -m src.smoke --route                          # supervisor routing on canned utterances
   python -m src.smoke --parse data/sample_jds/nimbuspay_swe_intern.txt
   python -m src.smoke --kit data/sample_jds/arcadia_ml_newgrad.txt
+  python -m src.smoke --search "python intern" --location India   # no Groq key needed
   python -m src.smoke --chat "mark arcadia as applied today"
 """
 import argparse
@@ -65,6 +66,16 @@ def run_kit(path: str) -> None:
         print(f"  {ok} {key}")
 
 
+def run_search(query: str, location: str) -> None:
+    from src import rag
+    from src.job_match import rank_jobs
+    from src.job_sources import search
+    jobs, warnings = search(query, location)
+    for j in rank_jobs(jobs, rag.resume_full_text(), query)[:10]:
+        print(f"  {j['fit_pct'] if j['fit_pct'] is not None else '--':>3}%  {j['title'][:55]:<55} {j['company'][:16]:<16} {j['location'][:30]:<30} {j['source']}")
+    print(f"{len(jobs)} openings; warnings: {warnings or 'none'}")
+
+
 def run_chat(text: str) -> None:
     from src.graph import build_graph
     graph = build_graph()
@@ -78,7 +89,11 @@ if __name__ == "__main__":
     ap.add_argument("--parse", metavar="JD_FILE")
     ap.add_argument("--kit", metavar="JD_FILE")
     ap.add_argument("--chat", metavar="MESSAGE")
+    ap.add_argument("--search", metavar="QUERY")
+    ap.add_argument("--location", default="India")
     args = ap.parse_args()
+    if args.search:
+        run_search(args.search, args.location)
     if args.rag:
         run_rag(args.rag)
     if args.route:

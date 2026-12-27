@@ -33,6 +33,7 @@ from src.agents.aggregator import aggregator_node
 from src.agents.assistant import assistant_node
 from src.agents.interview_prep import interview_prep_node
 from src.agents.jd_parser import jd_parser_node
+from src.agents.job_scout import job_scout_node
 from src.agents.outreach import outreach_node
 from src.agents.resume_analyst import resume_analyst_node
 from src.agents.supervisor import supervisor_node
@@ -53,6 +54,7 @@ class AppState(TypedDict, total=False):
     outreach_drafts: str
     interview_notes: str
     kit_path: str
+    job_results: Optional[dict]   # Job Scout's ranked openings, read by the UI
 
 
 PARALLEL_SPECIALISTS = ["resume_analyst", "outreach", "interview_prep"]
@@ -68,7 +70,7 @@ def route_from_supervisor(state: AppState):
         return "assistant"  # graceful failure: ask which job / for the JD text
     if r == "full_kit":
         return PARALLEL_SPECIALISTS  # list return -> parallel fan-out
-    return "tracker_agent" if r == "tracker" else r
+    return {"tracker": "tracker_agent", "job_search": "job_scout"}.get(r, r)
 
 
 def after_jd_parser(state: AppState):
@@ -94,18 +96,20 @@ def build_graph(checkpointer=None):
     builder.add_node("aggregator", aggregator_node)
     builder.add_node("tracker_agent", tracker_node)
     builder.add_node("tracker_tools", ToolNode(TRACKER_TOOLS))
+    builder.add_node("job_scout", job_scout_node)
     builder.add_node("assistant", assistant_node)
 
     builder.add_edge(START, "supervisor")
     builder.add_conditional_edges(
         "supervisor",
         route_from_supervisor,
-        ["jd_parser", *PARALLEL_SPECIALISTS, "tracker_agent", "assistant"],
+        ["jd_parser", *PARALLEL_SPECIALISTS, "tracker_agent", "job_scout", "assistant"],
     )
     builder.add_conditional_edges("jd_parser", after_jd_parser, [*PARALLEL_SPECIALISTS, END])
     for node in PARALLEL_SPECIALISTS:
         builder.add_conditional_edges(node, after_specialist, ["aggregator", END])
     builder.add_edge("aggregator", END)
+    builder.add_edge("job_scout", END)
     builder.add_edge("assistant", END)
 
     # Tracker ReAct loop: model -> (tool calls?) -> ToolNode -> model -> ... -> END

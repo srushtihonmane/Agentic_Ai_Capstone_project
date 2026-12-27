@@ -24,7 +24,8 @@ def aggregator_node(state: dict) -> dict:
     app_id = state.get("application_id")
     company, role = job.get("company", "Unknown"), job.get("role", "Role")
 
-    header = [f"# Application Kit — {role} @ {company}", f"*Generated {date.today().isoformat()}*", ""]
+    header = [f"# Application Kit — {role} @ {company}", f"*Generated {date.today().isoformat()}*", "",
+              "> ✋ AI-written drafts. Check that every claim is true of you before sending.", ""]
     facts = [
         f"**Location:** {job['location']}" if job.get("location") else None,
         f"**Pay:** {job['salary']}" if job.get("salary") else None,
